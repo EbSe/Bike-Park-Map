@@ -171,6 +171,43 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(self.watcher.run_once(self.NOW), [])
 
 
+CLUB_PAGE = (
+    '<html><script>self.__next_f.push([1,"a:[\\"$\\",\\"$L3c\\",null,{\\"tenant\\":{\\"tenant_id\\":\\"aaaa\\",'
+    '\\"tenant_name\\":\\"halle11\\",\\"slug\\":\\"tennishalle-berg\\",\\"address\\":{\\"timezone\\":\\"Europe/Berlin\\"},'
+    '\\"resources\\":[{\\"resourceId\\":\\"c1\\",\\"name\\":\\"Padel 5 \\",\\"sport\\":\\"PADEL\\",'
+    '\\"features\\":[\\"Indoor\\",\\"Double\\"]},{\\"resourceId\\":\\"c7\\",\\"name\\":\\"Kalthalle\\",'
+    '\\"features\\":[\\"Roofed outdoor\\",\\"Double\\"]}]},\\"isPrivate\\":false}]"])</script></html>'
+)
+
+
+class WebSourceTests(unittest.TestCase):
+    def test_extract_tenant_and_courts_from_club_page(self):
+        tenant = pw.extract_tenant_from_html(CLUB_PAGE)
+        self.assertEqual(tenant["tenant_id"], "aaaa")
+        courts = pw.parse_courts(tenant)
+        self.assertEqual(courts["c1"].name, "Padel 5")
+        self.assertEqual(courts["c1"].court_type, "indoor")
+        self.assertEqual(courts["c7"].court_type, "roofed outdoor")
+
+    def test_price_formats(self):
+        self.assertEqual(pw.format_price("40 EUR"), "40 EUR")
+        self.assertEqual(pw.format_price({"amount": 36, "currency": "EUR"}), "36 EUR")
+        self.assertIsNone(pw.format_price(None))
+
+    def test_auto_source_falls_back_to_api(self):
+        client = pw.PlaytomicClient("auto")
+        client._availability_web = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 403"))
+        client._availability_api = lambda *a: [{"resource_id": "c1", "start_date": "2026-12-03", "slots": []}]
+        self.assertEqual(len(client.availability("aaaa", date(2026, 12, 3))), 1)
+
+    def test_all_sources_failing_raises(self):
+        client = pw.PlaytomicClient("auto")
+        boom = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 403"))
+        client._availability_web = client._availability_api = boom
+        with self.assertRaises(RuntimeError):
+            client.availability("aaaa", date(2026, 12, 3))
+
+
 class ConfigTests(unittest.TestCase):
     def test_example_config_loads(self):
         import os

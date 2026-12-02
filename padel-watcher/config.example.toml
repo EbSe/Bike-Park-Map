@@ -9,7 +9,8 @@ state_file = "state.json"       # Merkt sich bereits gemeldete Slots (relativ zu
 active_hours = "07:00-23:00"    # Optional: nur in diesem Zeitfenster prüfen/pushen
 min_lead_minutes = 30           # Slots, die früher als in X Minuten beginnen, ignorieren
 notify_on_first_run = true      # Beim allerersten Lauf bereits freie Slots melden?
-api_times_are_utc = true        # Playtomic liefert Slot-Zeiten in UTC – nur ändern, falls Zeiten verschoben sind
+api_times_are_utc = true        # Playtomic liefert Slot-Zeiten in UTC (aus dem Website-Code verifiziert)
+source = "auto"                 # web = Endpunkt der Website, api = api.playtomic.io, auto = web, dann api
 
 # --------------------------------------------------------------------------- Push
 [notify]
@@ -30,15 +31,16 @@ priority = 4                    # 1–5
 # chat_id   = "env:TELEGRAM_CHAT_ID"
 
 # --------------------------------------------------------------------------- Clubs
-# tenant_id ermitteln:  python padel_watcher.py find-clubs --lat 48.137 --lon 11.575 --radius-km 15
+# Weitere Clubs ermitteln:  python padel_watcher.py club-info https://playtomic.com/clubs/<slug>
 [[clubs]]
-name = "Mein Lieblingsclub"
-tenant_id = "00000000-0000-0000-0000-000000000000"
-# url = "https://playtomic.com/clubs/mein-club"   # optional: Link, der beim Tippen auf die Push öffnet
+name = "Halle 11 Berg"
+tenant_id = "a8b0e7b9-7db0-4c45-8569-28bf775e9208"
+url = "https://playtomic.com/clubs/tennishalle-berg"   # Höhenstraße 25, 88276 Berg – 6x indoor, 1x roofed outdoor
 
 [[clubs]]
-name = "Zweitclub"
-tenant_id = "11111111-1111-1111-1111-111111111111"
+name = "Padelmotion Weingarten"
+tenant_id = "a51996c7-343f-4ff5-b6c9-902fbf06ba7a"
+url = "https://playtomic.com/clubs/padelmotion"        # Stefan-Rahl-Straße 16, 88250 Weingarten – 4x indoor
 
 # --------------------------------------------------------------------------- Beobachtungsregeln
 # Ein Slot wird gemeldet, wenn er auf MINDESTENS EINE Regel passt.
@@ -50,8 +52,8 @@ weekdays = ["Mo-Do"]            # auch: ["mon", "wed"], ["sat-sun"]
 from = "18:00"
 to = "20:30"
 durations = [90]                # leer/weglassen = alle Dauern
-court_types = ["indoor"]        # optional: indoor | outdoor
-# clubs = ["Mein Lieblingsclub"]  # optional: nur bestimmte Clubs (Name oder tenant_id)
+court_types = ["indoor"]        # optional: indoor | outdoor | roofed outdoor
+# clubs = ["Padelmotion Weingarten"]  # optional: nur bestimmte Clubs (Name oder tenant_id)
 
 [[watch]]
 name = "Wochenende vormittags"

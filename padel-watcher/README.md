@@ -14,7 +14,7 @@ Prüft alle 2 Minuten bei Playtomic, ob in deinen Lieblingsclubs zu den von dir 
 cp config.example.toml config.toml            # Clubs + Regeln eintragen
 export NTFY_TOPIC="padel-$(openssl rand -hex 6)"; echo $NTFY_TOPIC
 
-python3 padel_watcher.py find-clubs --lat 48.137 --lon 11.575 --radius-km 15   # tenant_ids finden
+python3 padel_watcher.py club-info https://playtomic.com/clubs/padelmotion     # tenant_id + Plätze
 python3 padel_watcher.py test-notify          # Push testen
 python3 padel_watcher.py check                # Zeigt passende freie Slots an, ohne Push
 python3 padel_watcher.py run                  # Dauerbetrieb, prüft alle 120 s
@@ -24,12 +24,34 @@ python3 padel_watcher.py run                  # Dauerbetrieb, prüft alle 120 s
 
 ## Club-ID (`tenant_id`) finden
 
-1. `find-clubs` mit den Koordinaten deines Wohnorts, optional mit `--name "Padel"` gefiltert.
-2. Alternativ: Öffne den Club auf playtomic.com, rufe die Entwicklertools auf (Netzwerk-Tab) und suche nach `tenant_id`.
+Öffne den Club auf playtomic.com und übergib die URL an `club-info`:
+
+```bash
+python3 padel_watcher.py club-info https://playtomic.com/clubs/tennishalle-berg
+```
+
+Der Befehl gibt einen fertigen `[[clubs]]`-Block mit allen Plätzen und deren Typ aus. Alternativ sucht `find-clubs --lat … --lon …` Clubs in der Umgebung; das läuft über api.playtomic.io.
+
+Bereits eingetragen in `config.example.toml`:
+
+| Club | Slug | tenant_id | Plätze |
+|---|---|---|---|
+| Halle 11, Berg | `tennishalle-berg` | `a8b0e7b9-7db0-4c45-8569-28bf775e9208` | 6× indoor, 1× roofed outdoor (Kalthalle) |
+| Padelmotion, Weingarten | `padelmotion` | `a51996c7-343f-4ff5-b6c9-902fbf06ba7a` | 4× indoor |
+
+## Datenquelle
+
+Der Job liest die Daten genauso wie die Playtomic-Website im Browser:
+
+- **Plätze, Zeitzone, Öffnungszeiten:** stehen im HTML der Club-Seite (`playtomic.com/clubs/<slug>`).
+- **Freie Slots:** `playtomic.com/api/clubs/availability?tenant_id=…&date=YYYY-MM-DD&sport_id=PADEL`. Diesen Endpunkt ruft die Club-Seite selbst auf. Als Fallback dient `api.playtomic.io/v1/availability`.
+- **Format:** Beide Quellen liefern `[{resource_id, start_date, slots: [{start_time, duration, price}]}]`. Die Zeiten sind UTC und werden in die Zeitzone des Clubs umgerechnet, genau wie im Website-Code.
+
+**Wichtig:** Playtomic sperrt per Web-Firewall (CloudFront) Anfragen aus Rechenzentren, z. B. aus Cloud-Umgebungen. Der Job sollte deshalb über einen normalen Internetanschluss laufen (zu Hause, im Büro). Antwortet er mit „von der Web-Firewall (CloudFront) blockiert“, liegt das an der IP-Adresse und nicht am Code.
 
 ## Betrieb
 
-Der Job braucht einen Rechner, der dauerhaft läuft und ins Internet kommt, z. B. ein Raspberry Pi, ein NAS, ein kleiner VPS oder eine Azure Container App.
+Der Job braucht einen Rechner, der dauerhaft läuft und über einen normalen Internetanschluss online ist, z. B. ein Raspberry Pi oder ein NAS. Cloud-Server (VPS, Azure, AWS) werden von Playtomic voraussichtlich blockiert, siehe „Datenquelle“.
 
 **Docker (empfohlen)**
 ```bash
@@ -54,10 +76,11 @@ docker compose logs -f
 | `general.days_ahead` | Wie viele Tage im Voraus geprüft werden |
 | `general.active_hours` | Nur in diesem Zeitfenster prüfen, z. B. `"07:00-23:00"` |
 | `general.min_lead_minutes` | Slots ignorieren, die zu kurzfristig beginnen |
-| `general.api_times_are_utc` | Playtomic liefert UTC. Nur umstellen, wenn `check` verschobene Zeiten zeigt |
+| `general.source` | `auto` (Website, dann API), `web` oder `api` |
+| `general.api_times_are_utc` | Playtomic liefert UTC (aus dem Website-Code verifiziert) |
 | `[[watch]] weekdays/from/to` | Wochentage und Zeitfenster für den **Start** des Slots |
 | `[[watch]] durations` | z. B. `[90]` |
-| `[[watch]] court_types` | `["indoor"]` / `["outdoor"]` |
+| `[[watch]] court_types` | `["indoor"]`, `["outdoor"]`, `["roofed outdoor"]` |
 | `[[watch]] clubs` | Regel nur auf bestimmte Clubs anwenden (Name oder tenant_id) |
 | `[[watch]] dates` | Konkrete Daten statt Wochentagen |
 
@@ -71,6 +94,6 @@ python3 -m unittest -v
 
 ## Hinweise
 
-- Der Job nutzt dieselbe öffentliche, aber **inoffizielle** API wie die Playtomic-Web-App. Sie ist nicht dokumentiert und kann sich ohne Vorankündigung ändern. Prüf nach dem Einrichten einmal mit `check`, ob die angezeigten Slots mit der App übereinstimmen.
+- Die genutzten Endpunkte sind nicht offiziell dokumentiert und können sich ohne Vorankündigung ändern. Prüf nach dem Einrichten einmal mit `check`, ob die angezeigten Slots mit der App übereinstimmen.
 - Die Last ist gering: Pro Durchlauf gibt es eine Anfrage je Club und relevantem Tag, und Tage ohne passende Regel werden ausgelassen. Halte das Intervall trotzdem nicht unter 2 Minuten und beachte die Nutzungsbedingungen von Playtomic.
 - Der Job sucht nur und **bucht nicht automatisch**. Gebucht wird weiter in der App.

@@ -8,6 +8,7 @@ Befehle:
   once         Genau ein Durchlauf (für cron / systemd-Timer)
   check        Zeigt aktuell passende freie Slots an, ohne Push und ohne State zu ändern
   find-clubs   Sucht Clubs per Koordinate und gibt deren tenant_id aus
+  club-info    Liest tenant_id und Plätze von der Club-Seite (URL oder Slug)
   test-notify  Schickt eine Test-Push-Nachricht
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ import json
 import logging
 import os
 import random
+import re
 import signal
 import sys
 import time
@@ -32,9 +34,12 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 API_BASE = "https://api.playtomic.io/v1"
+WEB_BASE = "https://playtomic.com"
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 USER_AGENT = "padel-watcher/1.0 (private, low-frequency availability check)"
 WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6,
             "mo": 0, "di": 1, "mi": 2, "do": 3, "fr": 4, "sa": 5, "so": 6}
+COURT_TYPES = {"indoor", "outdoor", "roofed outdoor"}
 WEEKDAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
 log = logging.getLogger("padel-watcher")
@@ -50,7 +55,7 @@ class Club:
 
     @staticmethod
     def default_url(tenant_id: str) -> str:
-        return f"https://playtomic.io/tenant/{tenant_id}"
+        return f"https://playtomic.com/tenant/{tenant_id}"
 
 
 @dataclass(frozen=True)
@@ -174,6 +179,7 @@ class Config:
     api_times_are_utc: bool = True
     notify_on_first_run: bool = True
     min_lead_minutes: int = 0
+    source: str = "auto"
 
     @classmethod
     def load(cls, path: Path) -> "Config":
@@ -209,6 +215,7 @@ class Config:
             api_times_are_utc=bool(general.get("api_times_are_utc", True)),
             notify_on_first_run=bool(general.get("notify_on_first_run", True)),
             min_lead_minutes=int(general.get("min_lead_minutes", 0)),
+            source=general.get("source", "auto"),
         )
 
 
@@ -229,7 +236,10 @@ def http_request(url: str, *, method: str = "GET", data: bytes | None = None,
         except urllib.error.HTTPError as err:
             last_err = err
             if err.code not in (429, 500, 502, 503, 504):
-                detail = err.read()[:300].decode("utf-8", "replace")
+                detail = err.read()[:2000].decode("utf-8", "replace")
+                if detail.lstrip().startswith("<"):
+                    blocked = "Request blocked" in detail or "could not be satisfied" in detail
+                    detail = "von der Web-Firewall (CloudFront) blockiert" if blocked else "HTML-Fehlerseite"
                 raise RuntimeError(f"HTTP {err.code} für {url}: {detail}") from err
         except (urllib.error.URLError, TimeoutError) as err:
             last_err = err
@@ -238,17 +248,33 @@ def http_request(url: str, *, method: str = "GET", data: bytes | None = None,
 
 
 class PlaytomicClient:
-    """Dünner Client für die (inoffizielle) öffentliche Playtomic-API, die auch die Web-App nutzt."""
+    """Liest Verfügbarkeiten so, wie es die Playtomic-Website selbst tut.
 
-    def __init__(self, base: str = API_BASE):
-        self.base = base.rstrip("/")
+    Quellen (``source``):
+      web   – Endpunkt der Website: playtomic.com/api/clubs/availability (wie im Browser)
+      api   – öffentliche App-API: api.playtomic.io/v1/availability
+      auto  – erst web, bei Fehler api (Standard)
+    Beide liefern dasselbe Format: [{resource_id, start_date, slots: [{start_time, duration, price}]}],
+    Zeiten in UTC.
+    """
 
-    def _get(self, path: str, params: dict[str, Any]) -> Any:
+    def __init__(self, source: str = "auto", api_base: str = API_BASE, web_base: str = WEB_BASE):
+        if source not in ("auto", "web", "api"):
+            raise ValueError(f"Unbekannte Quelle: {source!r}")
+        self.source = source
+        self.api_base = api_base.rstrip("/")
+        self.web_base = web_base.rstrip("/")
+
+    def _get(self, base: str, path: str, params: dict[str, Any], **kw) -> Any:
         query = urllib.parse.urlencode(params)
-        return http_request(f"{self.base}{path}" + (f"?{query}" if query else ""))
+        return http_request(f"{base}{path}" + (f"?{query}" if query else ""), **kw)
 
-    def availability(self, tenant_id: str, day: date, sport_id: str = "PADEL") -> list[dict]:
-        return self._get("/availability", {
+    def _availability_web(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
+        return self._get(self.web_base, "/api/clubs/availability",
+                         {"tenant_id": tenant_id, "date": day.isoformat(), "sport_id": sport_id}) or []
+
+    def _availability_api(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
+        return self._get(self.api_base, "/availability", {
             "user_id": "me",
             "tenant_id": tenant_id,
             "sport_id": sport_id,
@@ -256,17 +282,53 @@ class PlaytomicClient:
             "local_start_max": f"{day.isoformat()}T23:59:59",
         }) or []
 
+    def availability(self, tenant_id: str, day: date, sport_id: str = "PADEL") -> list[dict]:
+        order = {"auto": ("web", "api"), "web": ("web",), "api": ("api",)}[self.source]
+        errors = []
+        for src in order:
+            try:
+                fn = self._availability_web if src == "web" else self._availability_api
+                result = fn(tenant_id, day, sport_id)
+                if not isinstance(result, list):
+                    raise RuntimeError(f"Unerwartete Antwort ({type(result).__name__})")
+                return result
+            except Exception as err:  # noqa: BLE001
+                errors.append(f"{src}: {err}")
+        raise RuntimeError(" | ".join(errors))
+
+    def club_page(self, slug_or_tenant_id: str) -> dict:
+        """Liest Club-Details (Name, Adresse, Zeitzone, Plätze) aus der öffentlichen Club-Seite."""
+        ref = slug_or_tenant_id.strip().rstrip("/").split("/")[-1]
+        path = f"/tenant/{ref}" if UUID_RE.fullmatch(ref) else f"/clubs/{ref}"
+        page = http_request(f"{self.web_base}{path}", headers={"Accept": "text/html"})
+        return extract_tenant_from_html(page if isinstance(page, str) else json.dumps(page))
+
     def tenant(self, tenant_id: str) -> dict:
-        return self._get(f"/tenants/{tenant_id}", {}) or {}
+        try:
+            return self.club_page(tenant_id)
+        except Exception as err:  # noqa: BLE001
+            log.debug("Club-Seite nicht lesbar (%s), versuche API.", err)
+            return self._get(self.api_base, f"/tenants/{tenant_id}", {}) or {}
 
     def search(self, lat: float, lon: float, radius_m: int, sport_id: str = "PADEL", size: int = 50) -> list[dict]:
-        return self._get("/tenants", {
+        return self._get(self.api_base, "/tenants", {
             "sport_id": sport_id,
             "coordinate": f"{lat},{lon}",
             "radius": radius_m,
             "size": size,
             "playtomic_status": "ACTIVE",
         }) or []
+
+
+def extract_tenant_from_html(page: str) -> dict:
+    """Die Club-Seite (Next.js) bettet die Club-Daten als JSON in self.__next_f.push(...) ein."""
+    chunks = re.findall(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)', page, re.S)
+    payload = "".join(json.loads(f'"{c}"') for c in chunks) if chunks else page
+    idx = payload.find('{"tenant_id"')
+    if idx < 0:
+        raise RuntimeError("Keine Club-Daten in der Seite gefunden")
+    tenant, _ = json.JSONDecoder().raw_decode(payload, idx)
+    return tenant
 
 
 # --------------------------------------------------------------------------- Parsing
@@ -279,13 +341,26 @@ class CourtInfo:
 
 def parse_courts(tenant: dict) -> dict[str, CourtInfo]:
     courts: dict[str, CourtInfo] = {}
+    """Unterstützt das API-Format (resource_id/properties) und das Format der Club-Seite (resourceId/features)."""
     for res in tenant.get("resources", []) or []:
-        rid = res.get("resource_id")
+        rid = res.get("resource_id") or res.get("resourceId")
         if not rid:
             continue
-        props = res.get("properties") or {}
-        courts[rid] = CourtInfo(name=res.get("name") or rid[:8], court_type=props.get("resource_type"))
+        ctype = (res.get("properties") or {}).get("resource_type")
+        if not ctype:
+            ctype = next((f for f in res.get("features", []) if f.lower() in COURT_TYPES), None)
+        courts[rid] = CourtInfo(name=(res.get("name") or rid[:8]).strip(),
+                                court_type=ctype.lower() if ctype else None)
     return courts
+
+
+def format_price(price: Any) -> str | None:
+    if price is None or isinstance(price, str):
+        return price
+    if isinstance(price, dict):
+        amount, cur = price.get("amount"), price.get("currency", "")
+        return f"{amount} {cur}".strip() if amount is not None else None
+    return str(price)
 
 
 def parse_availability(raw: Iterable[dict], club: Club, courts: dict[str, CourtInfo],
@@ -304,7 +379,7 @@ def parse_availability(raw: Iterable[dict], club: Club, courts: dict[str, CourtI
                          else naive.replace(tzinfo=tz))
                 slots.append(Slot(club_id=club.tenant_id, club_name=club.name, court_id=rid,
                                   court_name=court.name, court_type=court.court_type, start=start,
-                                  duration=int(s.get("duration", 0)), price=s.get("price")))
+                                  duration=int(s.get("duration", 0)), price=format_price(s.get("price"))))
             except (KeyError, ValueError) as err:
                 log.debug("Slot übersprungen (%s): %s", err, s)
     return slots
@@ -398,7 +473,7 @@ def save_state(path: Path, state: dict) -> None:
 class Watcher:
     def __init__(self, config: Config, client: PlaytomicClient | None = None, notifier=notify):
         self.cfg = config
-        self.client = client or PlaytomicClient()
+        self.client = client or PlaytomicClient(config.source)
         self.notifier = notifier
         self._courts: dict[str, dict[str, CourtInfo]] = {}
         self._club_tz: dict[str, ZoneInfo] = {}
@@ -488,6 +563,18 @@ class Watcher:
 
 # --------------------------------------------------------------------------- CLI
 
+def _cmd_club_info(args: argparse.Namespace) -> int:
+    t = PlaytomicClient().club_page(args.club)
+    addr = t.get("address") or {}
+    print(f'[[clubs]]\nname = "{t.get("tenant_name")}"\ntenant_id = "{t.get("tenant_id")}"\n'
+          f'url = "{WEB_BASE}/clubs/{t.get("slug")}"')
+    print(f'# {addr.get("street", "").strip()}, {addr.get("postal_code", "")} {addr.get("city", "")} '
+          f'({addr.get("timezone", "?")})')
+    for rid, court in parse_courts(t).items():
+        print(f"#   {court.name:<22} {court.court_type or '-':<15} {rid}")
+    return 0
+
+
 def _cmd_find_clubs(args: argparse.Namespace) -> int:
     client = PlaytomicClient()
     results = client.search(args.lat, args.lon, int(args.radius_km * 1000))
@@ -514,6 +601,8 @@ def main(argv: list[str] | None = None) -> int:
     fc.add_argument("--lon", type=float, required=True)
     fc.add_argument("--radius-km", type=float, default=15)
     fc.add_argument("--name", help="Filter auf Clubnamen")
+    ci = sub.add_parser("club-info", help="Club-ID und Plätze aus Playtomic-URL oder Slug ermitteln")
+    ci.add_argument("club", help="z. B. https://playtomic.com/clubs/padelmotion oder padelmotion")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -522,6 +611,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "find-clubs":
         return _cmd_find_clubs(args)
+    if args.cmd == "club-info":
+        return _cmd_club_info(args)
 
     config = Config.load(Path(args.config))
     watcher = Watcher(config)
