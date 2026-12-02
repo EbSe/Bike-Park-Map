@@ -1,0 +1,10 @@
+services:
+  padel-watcher:
+    build: .
+    container_name: padel-watcher
+    restart: unless-stopped
+    env_file: .env            # NTFY_TOPIC=..., ggf. PUSHOVER_*/TELEGRAM_*
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      - ./data:/data          # enthält config.toml und state.json
