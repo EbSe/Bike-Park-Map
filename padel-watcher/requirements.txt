@@ -1,2 +1,2 @@
 # Nur für den Browser-Modus (source = "browser" / "auto") nötig
-playwright==1.63.0
+playwright>=1.49,<2

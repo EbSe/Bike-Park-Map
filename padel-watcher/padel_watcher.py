@@ -12,6 +12,12 @@ Befehle:
 """
 from __future__ import annotations
 
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit(f"Padel-Watcher braucht Python >= 3.11 (gefunden: {sys.version.split()[0]}). "
+             "Auf dem Mac z. B.: brew install python@3.12, dann python3.12 -m venv .venv")
+
 import argparse
 import json
 import logging
@@ -19,7 +25,6 @@ import os
 import random
 import re
 import signal
-import sys
 import time
 import tomllib
 import urllib.error

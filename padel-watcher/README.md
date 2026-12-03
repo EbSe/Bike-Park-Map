@@ -11,7 +11,8 @@ Prüft alle 2 Minuten bei Playtomic, ob in deinen Lieblingsclubs zu den von dir 
 ## Schnellstart
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
+python3 --version                             # muss >= 3.11 sein (macOS-Standard ist 3.9 -> brew install python@3.12)
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && playwright install chromium
 cp config.example.toml config.toml            # Clubs + Regeln eintragen
 export NTFY_TOPIC="padel-$(openssl rand -hex 6)"; echo $NTFY_TOPIC
