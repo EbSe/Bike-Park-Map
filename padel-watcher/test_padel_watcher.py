@@ -103,6 +103,25 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(r.matches(self.slot(start=datetime(2026, 12, 4, 19, 0, tzinfo=TZ))))
         self.assertFalse(r.matches(self.slot(club_id="bbbb", club_name="Club B")))
 
+    def test_end_by(self):
+        r = pw.WatchRule.from_config({"from": "15:30", "to": "19:00", "end_by": "19:00", "durations": [90]}, 0)
+        at = lambda h, m: self.slot(start=datetime(2026, 12, 3, h, m, tzinfo=TZ))
+        self.assertTrue(r.matches(at(15, 30)))
+        self.assertTrue(r.matches(at(17, 30)))     # endet 19:00
+        self.assertFalse(r.matches(at(18, 0)))     # endet 19:30
+        self.assertFalse(r.matches(at(15, 0)))
+
+    def test_user_config_rules(self):
+        import os
+        os.environ.setdefault("NTFY_TOPIC", "x")
+        cfg = pw.Config.load(Path(__file__).parent / "config.example.toml")
+        ok = lambda d, h, m: any(r.matches(self.slot(start=datetime(2026, 12, d, h, m, tzinfo=TZ))) for r in cfg.rules)
+        self.assertTrue(ok(3, 17, 30))    # Do 17:30
+        self.assertFalse(ok(3, 18, 0))    # Do 18:00 -> Ende 19:30
+        self.assertTrue(ok(5, 9, 0))      # Sa 09:00
+        self.assertTrue(ok(6, 17, 30))    # So 17:30
+        self.assertFalse(ok(6, 8, 30))    # So 08:30
+
     def test_specific_dates(self):
         r = pw.WatchRule.from_config({"dates": ["2026-12-03"]}, 0)
         self.assertTrue(r.could_match_day(date(2026, 12, 3)))
@@ -294,7 +313,8 @@ class ConfigTests(unittest.TestCase):
         cfg = pw.Config.load(Path(__file__).parent / "config.example.toml")
         self.assertEqual(cfg.notify["ntfy"]["topic"], "test-topic")
         self.assertEqual(len(cfg.clubs), 2)
-        self.assertEqual(cfg.rules[0].weekdays, {0, 1, 2, 3})
+        self.assertEqual(cfg.rules[0].weekdays, {0, 1, 2, 3, 4})
+        self.assertEqual(cfg.rules[1].weekdays, {5, 6})
         self.assertEqual(cfg.interval_seconds, 120)
 
 

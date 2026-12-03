@@ -75,7 +75,14 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-**Mac (ohne Docker):** `python3 padel_watcher.py run` im Terminal laufen lassen, oder als launchd-Dienst einrichten (auf Wunsch liefere ich die Konfiguration dafür).
+**Mac als Dienst (launchd):** startet beim Login automatisch und wird bei Absturz neu gestartet.
+```bash
+export NTFY_TOPIC=padel-xxxxxxxx   # oder Topic direkt in config.toml eintragen
+./macos/install.sh                 # installieren/aktualisieren
+tail -f watcher.log                # Log ansehen
+./macos/install.sh uninstall       # entfernen
+```
+Im Ruhezustand prüft der Mac nicht. Für Dauerbetrieb unter Systemeinstellungen → Batterie/Energie „Automatischen Ruhezustand bei Netzbetrieb verhindern“ aktivieren, oder später auf einen Raspberry Pi umziehen.
 
 **cron** (alternativ; jeder Durchlauf startet den Browser neu, deshalb ist `run` effizienter):
 ```
@@ -96,6 +103,7 @@ docker compose logs -f
 | `[browser] headless` / `channel` | Sichtbares Fenster bzw. installiertes Chrome verwenden |
 | `general.api_times_are_utc` | Playtomic liefert UTC (aus dem Website-Code verifiziert) |
 | `[[watch]] weekdays/from/to` | Wochentage und Zeitfenster für den **Start** des Slots |
+| `[[watch]] end_by` | Spielende spätestens, z. B. `"19:00"` |
 | `[[watch]] durations` | z. B. `[90]` |
 | `[[watch]] court_types` | `["indoor"]`, `["outdoor"]`, `["roofed outdoor"]` |
 | `[[watch]] clubs` | Regel nur auf bestimmte Clubs anwenden (Name oder tenant_id) |

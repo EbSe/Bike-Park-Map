@@ -120,6 +120,7 @@ class WatchRule:
     clubs: set[str] = field(default_factory=set)          # tenant_id oder Name; leer = alle
     court_types: set[str] = field(default_factory=set)    # z. B. {"indoor"}; leer = alle
     dates: set[date] = field(default_factory=set)         # leer = alle Tage im Horizont
+    end_by: dtime | None = None                           # Spielende spätestens (lokale Zeit)
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], idx: int) -> "WatchRule":
@@ -133,6 +134,7 @@ class WatchRule:
             clubs={str(c).lower() for c in raw.get("clubs", [])},
             court_types={str(t).lower() for t in raw.get("court_types", [])},
             dates={date.fromisoformat(d) for d in raw.get("dates", [])},
+            end_by=_parse_hhmm(raw["end_by"]) if raw.get("end_by") else None,
         )
 
     def could_match_day(self, day: date) -> bool:
@@ -148,6 +150,10 @@ class WatchRule:
             return False
         if self.durations and slot.duration not in self.durations:
             return False
+        if self.end_by is not None:
+            end = local + timedelta(minutes=slot.duration)
+            if end.date() != local.date() or end.time().replace(tzinfo=None) > self.end_by:
+                return False
         if self.clubs and slot.club_id.lower() not in self.clubs and slot.club_name.lower() not in self.clubs:
             return False
         if self.court_types and (slot.court_type or "").lower() not in self.court_types:

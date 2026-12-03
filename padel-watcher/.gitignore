@@ -4,3 +4,4 @@ state.json.tmp
 data/
 .env
 __pycache__/
+watcher.log

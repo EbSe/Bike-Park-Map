@@ -50,26 +50,24 @@ url = "https://playtomic.com/clubs/padelmotion"        # Stefan-Rahl-Straße 16,
 
 # --------------------------------------------------------------------------- Beobachtungsregeln
 # Ein Slot wird gemeldet, wenn er auf MINDESTENS EINE Regel passt.
-# from/to = frühester/spätester STARTzeitpunkt (lokale Zeit).
+#   from / to   = frühester / spätester START (lokale Zeit)
+#   end_by      = Spielende spätestens (optional)
+#   court_types = optional: indoor | outdoor | roofed outdoor (z. B. ["indoor"] schließt die Kalthalle in Berg aus)
+#   clubs       = optional: nur bestimmte Clubs (Name oder tenant_id)
+#   dates       = optional: konkrete Daten statt Wochentagen, z. B. ["2026-12-19"]
 
 [[watch]]
-name = "Feierabend unter der Woche"
-weekdays = ["Mo-Do"]            # auch: ["mon", "wed"], ["sat-sun"]
-from = "18:00"
-to = "20:30"
-durations = [90]                # leer/weglassen = alle Dauern
-court_types = ["indoor"]        # optional: indoor | outdoor | roofed outdoor
-# clubs = ["Padelmotion Weingarten"]  # optional: nur bestimmte Clubs (Name oder tenant_id)
+name = "Unter der Woche"
+weekdays = ["Mo-Fr"]
+from = "15:30"
+to = "19:00"
+end_by = "19:00"                # 90 min müssen bis 19:00 fertig sein -> spätester Start 17:30
+durations = [90]
 
 [[watch]]
-name = "Wochenende vormittags"
-weekdays = ["sat", "sun"]
+name = "Wochenende"
+weekdays = ["Sa-So"]
 from = "09:00"
-to = "12:00"
-durations = [60, 90]
-
-# [[watch]]
-# name = "Konkreter Termin"
-# dates = ["2026-12-19"]
-# from = "17:00"
-# to = "21:00"
+to = "19:00"
+end_by = "19:00"
+durations = [90]
