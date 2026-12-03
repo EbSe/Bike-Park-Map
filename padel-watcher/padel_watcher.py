@@ -552,6 +552,8 @@ class Watcher:
         self.notifier = notifier
         self._courts: dict[str, dict[str, CourtInfo]] = {}
         self._club_tz: dict[str, ZoneInfo] = {}
+        self.ignore_rules = False   # check --all: alle freien Slots, Regeln ignorieren
+        self._raw_logged = False
 
     def is_active(self, now: datetime) -> bool:
         if not self.cfg.active_hours:
@@ -574,6 +576,8 @@ class Watcher:
 
     def days_to_check(self, today: date) -> list[date]:
         days = [today + timedelta(days=i) for i in range(self.cfg.days_ahead)]
+        if self.ignore_rules:
+            return days
         return [d for d in days if any(r.could_match_day(d) for r in self.cfg.rules)]
 
     def collect(self, now: datetime) -> tuple[dict[str, Slot], set[str]]:
@@ -590,14 +594,22 @@ class Watcher:
                     log.error("Abfrage %s am %s fehlgeschlagen: %s", club.name, day, err)
                     failed.add(club.tenant_id)
                     break  # restliche Tage dieses Clubs in diesem Durchlauf überspringen
-                for slot in parse_availability(raw, club, courts, tz, self.cfg.api_times_are_utc):
-                    if slot.start >= earliest and any(r.matches(slot) for r in self.cfg.rules):
+                if not self._raw_logged:
+                    log.debug("Beispiel-Rohantwort (%s, %s): %s", club.name, day, json.dumps(raw)[:600])
+                    self._raw_logged = True
+                slots = parse_availability(raw, club, courts, tz, self.cfg.api_times_are_utc)
+                hits = 0
+                for slot in slots:
+                    if slot.start >= earliest and (self.ignore_rules or any(r.matches(slot) for r in self.cfg.rules)):
                         matching[slot.key] = slot
+                        hits += 1
+                log.debug("%s %s: %d Plätze in Antwort, %d freie Slots, %d passend.",
+                          club.name, day, len(raw), len(slots), hits)
         return matching, failed
 
     def run_once(self, now: datetime | None = None, dry_run: bool = False) -> list[Slot]:
         now = now or datetime.now(self.cfg.timezone)
-        if not self.is_active(now):
+        if not dry_run and not self.is_active(now):
             log.debug("Außerhalb der aktiven Zeiten – übersprungen.")
             return []
         matching, failed = self.collect(now)
@@ -662,7 +674,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("run", help="Endlosschleife (Standard)")
     sub.add_parser("once", help="Ein Durchlauf")
-    sub.add_parser("check", help="Passende freie Slots anzeigen (ohne Push, ohne State)")
+    ck = sub.add_parser("check", help="Passende freie Slots anzeigen (ohne Push, ohne State)")
+    ck.add_argument("--all", action="store_true", help="Alle freien Slots zeigen, Regeln ignorieren")
     sub.add_parser("test-notify", help="Test-Push senden")
     ci = sub.add_parser("club-info", help="Club-ID und Plätze aus Playtomic-URL oder Slug ermitteln")
     ci.add_argument("club", help="z. B. https://playtomic.com/clubs/padelmotion oder padelmotion")
@@ -670,6 +683,7 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("asyncio").setLevel(logging.WARNING)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     if args.cmd == "club-info":
@@ -680,6 +694,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "test-notify":
         notify(config.notify, "🎾 Padel-Watcher Test", "Push-Benachrichtigung funktioniert.")
         return 0
+    watcher.ignore_rules = bool(getattr(args, "all", False))
     try:
         return _run_command(args.cmd, watcher)
     finally:
@@ -695,7 +710,7 @@ def _run_command(cmd: str | None, watcher: "Watcher") -> int:
                 current = s.club_name
                 print(f"\n📍 {current}")
             print(f"  {s.label()}")
-        print(f"\n{len(slots)} passende freie Slots.")
+        print(f"\n{len(slots)} {'freie' if watcher.ignore_rules else 'passende freie'} Slots.")
     elif cmd == "once":
         watcher.run_once()
     else:

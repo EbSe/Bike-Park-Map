@@ -163,6 +163,13 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(self.pushes, [])
         self.assertTrue(self.state.exists())
 
+    def test_ignore_rules_shows_all_slots(self):
+        self.client.data[("aaaa", date(2026, 12, 3))] = avail("2026-12-03", ("c1", "17:30:00", 90), ("c2", "08:00:00", 60))
+        self.watcher.ignore_rules = True
+        slots = self.watcher.run_once(self.NOW, dry_run=True)
+        self.assertEqual(len(slots), 2)
+        self.assertFalse(self.state.exists())
+
     def test_active_hours(self):
         self.watcher.cfg.active_hours = (pw._parse_hhmm("07:00"), pw._parse_hhmm("10:00"))
         self.watcher.run_once(self.NOW)
