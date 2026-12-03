@@ -1,5 +1,10 @@
 """Unit-Tests ohne Netzwerk: python -m unittest -v"""
+import http.server
+import json
+import os
 import tempfile
+import threading
+import urllib.parse
 import unittest
 from datetime import date, datetime
 from pathlib import Path
@@ -194,17 +199,84 @@ class WebSourceTests(unittest.TestCase):
         self.assertEqual(pw.format_price({"amount": 36, "currency": "EUR"}), "36 EUR")
         self.assertIsNone(pw.format_price(None))
 
-    def test_auto_source_falls_back_to_api(self):
+    def test_auto_source_falls_back_to_browser(self):
         client = pw.PlaytomicClient("auto")
-        client._availability_web = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 403"))
-        client._availability_api = lambda *a: [{"resource_id": "c1", "start_date": "2026-12-03", "slots": []}]
+        client._availability_http = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 403"))
+        client._availability_browser = lambda *a: [{"resource_id": "c1", "start_date": "2026-12-03", "slots": []}]
         self.assertEqual(len(client.availability("aaaa", date(2026, 12, 3))), 1)
 
     def test_all_sources_failing_raises(self):
         client = pw.PlaytomicClient("auto")
         boom = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 403"))
-        client._availability_web = client._availability_api = boom
+        client._availability_http = client._availability_browser = boom
         with self.assertRaises(RuntimeError):
+            client.availability("aaaa", date(2026, 12, 3))
+
+
+class _FakePlaytomic(http.server.BaseHTTPRequestHandler):
+    """Simuliert playtomic.com: Club-Seite setzt per JS ein Cookie, der Verfügbarkeits-Endpunkt
+    antwortet nur mit Cookie (wie eine Web-Firewall), sonst 403."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        if url.path.startswith("/tenant/"):
+            body = b"<html><script>document.cookie='waf_token=ok; path=/'</script>Club</html>"
+            self._send(200, "text/html", body)
+        elif url.path == "/api/clubs/availability":
+            if "waf_token=ok" not in self.headers.get("Cookie", ""):
+                return self._send(403, "text/html", b"<HTML><TITLE>ERROR: The request could not be satisfied</TITLE>Request blocked.</HTML>")
+            q = urllib.parse.parse_qs(url.query)
+            data = [{"resource_id": "c1", "start_date": q["date"][0],
+                     "slots": [{"start_time": "17:30:00", "duration": 90, "price": "40 EUR"}]}]
+            self._send(200, "application/json", json.dumps(data).encode())
+        else:
+            self._send(404, "text/plain", b"nope")
+
+    def _send(self, code, ctype, body):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _playwright_available():
+    try:
+        import playwright.sync_api  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(_playwright_available(), "Playwright nicht installiert")
+class BrowserSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FakePlaytomic)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def test_http_blocked_browser_succeeds(self):
+        client = pw.PlaytomicClient("auto", web_base=self.base)
+        try:
+            raw = client.availability("aaaa", date(2026, 12, 3))
+            self.assertTrue(client._http_blocked)
+            self.assertEqual(raw[0]["slots"][0]["duration"], 90)
+            client.availability("aaaa", date(2026, 12, 4))   # zweite Abfrage nutzt dieselbe Browser-Sitzung
+        finally:
+            client.close()
+
+    def test_http_only_reports_firewall(self):
+        client = pw.PlaytomicClient("http", web_base=self.base)
+        with self.assertRaisesRegex(RuntimeError, "Web-Firewall"):
             client.availability("aaaa", date(2026, 12, 3))
 
 

@@ -10,7 +10,13 @@ active_hours = "07:00-23:00"    # Optional: nur in diesem Zeitfenster prüfen/pu
 min_lead_minutes = 30           # Slots, die früher als in X Minuten beginnen, ignorieren
 notify_on_first_run = true      # Beim allerersten Lauf bereits freie Slots melden?
 api_times_are_utc = true        # Playtomic liefert Slot-Zeiten in UTC (aus dem Website-Code verifiziert)
-source = "auto"                 # web = Endpunkt der Website, api = api.playtomic.io, auto = web, dann api
+source = "auto"                 # http = direkter Abruf, browser = echter Chromium, auto = http, bei Sperre browser
+
+# Browser-Modus (Playwright). Installation: pip install playwright && playwright install chromium
+[browser]
+headless = true                 # false = sichtbares Browserfenster (hilft, falls headless geblockt wird)
+# channel = "chrome"            # installiertes Google Chrome statt Playwright-Chromium verwenden
+refresh_minutes = 20            # Club-Seite in diesem Abstand neu laden (frische Sitzung)
 
 # --------------------------------------------------------------------------- Push
 [notify]

@@ -7,7 +7,6 @@ Befehle:
   run          Endlosschleife, prüft alle `interval_seconds` (Standard: 120 s)
   once         Genau ein Durchlauf (für cron / systemd-Timer)
   check        Zeigt aktuell passende freie Slots an, ohne Push und ohne State zu ändern
-  find-clubs   Sucht Clubs per Koordinate und gibt deren tenant_id aus
   club-info    Liest tenant_id und Plätze von der Club-Seite (URL oder Slug)
   test-notify  Schickt eine Test-Push-Nachricht
 """
@@ -33,7 +32,6 @@ from pathlib import Path
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
-API_BASE = "https://api.playtomic.io/v1"
 WEB_BASE = "https://playtomic.com"
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 USER_AGENT = "padel-watcher/1.0 (private, low-frequency availability check)"
@@ -180,6 +178,8 @@ class Config:
     notify_on_first_run: bool = True
     min_lead_minutes: int = 0
     source: str = "auto"
+    browser: dict[str, Any] = field(default_factory=dict)
+    web_base: str = WEB_BASE
 
     @classmethod
     def load(cls, path: Path) -> "Config":
@@ -216,6 +216,9 @@ class Config:
             notify_on_first_run=bool(general.get("notify_on_first_run", True)),
             min_lead_minutes=int(general.get("min_lead_minutes", 0)),
             source=general.get("source", "auto"),
+            browser={k: v for k, v in raw.get("browser", {}).items()
+                     if k in ("headless", "channel", "executable_path", "refresh_minutes")},
+            web_base=general.get("web_base", WEB_BASE),
         )
 
 
@@ -247,52 +250,127 @@ def http_request(url: str, *, method: str = "GET", data: bytes | None = None,
     raise RuntimeError(f"Request fehlgeschlagen nach {retries} Versuchen: {url}: {last_err}")
 
 
+BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36")
+BROWSER_HEADERS = {
+    "User-Agent": BROWSER_UA,
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+}
+
+# Entspricht der Funktion im Website-Code, die die Verfügbarkeit lädt (same-origin fetch).
+_FETCH_JS = """async ({tenantId, date, sportId}) => {
+  const u = new URL('/api/clubs/availability', window.location.origin);
+  u.searchParams.set('tenant_id', tenantId);
+  u.searchParams.set('date', date);
+  u.searchParams.set('sport_id', sportId);
+  const r = await fetch(u, {headers: {accept: 'application/json'}, credentials: 'same-origin'});
+  return {status: r.status, body: await r.text()};
+}"""
+
+
+class BrowserSession:
+    """Echter Chromium-Browser (Playwright): öffnet die Club-Seite wie ein Besucher und lädt die
+    Verfügbarkeit aus dem Seitenkontext heraus – mit den Cookies/Headern, die der Browser selbst hat."""
+
+    def __init__(self, web_base: str = WEB_BASE, headless: bool = True, channel: str | None = None,
+                 executable_path: str | None = None, refresh_minutes: int = 20):
+        self.web_base = web_base.rstrip("/")
+        self.headless = headless
+        self.channel = channel or None
+        self.executable_path = executable_path or None
+        self.refresh_seconds = refresh_minutes * 60
+        self._pw = self._browser = self._page = None
+        self._loaded_at = 0.0
+
+    def _start(self) -> None:
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as err:
+            raise RuntimeError("Playwright fehlt: pip install playwright && playwright install chromium") from err
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch(headless=self.headless, channel=self.channel,
+                                                 executable_path=self.executable_path)
+        ctx = self._browser.new_context(user_agent=BROWSER_UA, locale="de-DE", timezone_id="Europe/Berlin",
+                                        viewport={"width": 1440, "height": 900})
+        self._page = ctx.new_page()
+
+    def _warm_up(self, tenant_id: str) -> None:
+        if self._page is None:
+            self._start()
+        self._page.goto(f"{self.web_base}/tenant/{tenant_id}", wait_until="domcontentloaded", timeout=45000)
+        self._page.wait_for_timeout(1500 + random.randint(0, 1500))
+        self._loaded_at = time.monotonic()
+
+    def availability(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
+        if self._page is None or time.monotonic() - self._loaded_at > self.refresh_seconds:
+            self._warm_up(tenant_id)
+        args = {"tenantId": tenant_id, "date": day.isoformat(), "sportId": sport_id}
+        res = self._page.evaluate(_FETCH_JS, args)
+        if res["status"] == 403:          # Sitzung ggf. abgelaufen: Seite einmal neu laden
+            self._warm_up(tenant_id)
+            res = self._page.evaluate(_FETCH_JS, args)
+        if res["status"] != 200:
+            hint = " (Web-Firewall)" if res["status"] == 403 else ""
+            raise RuntimeError(f"HTTP {res['status']}{hint} im Browser")
+        return json.loads(res["body"]) if res["body"] else []
+
+    def close(self) -> None:
+        for closer in (lambda: self._browser and self._browser.close(), lambda: self._pw and self._pw.stop()):
+            try:
+                closer()
+            except Exception:  # noqa: BLE001
+                pass
+        self._pw = self._browser = self._page = None
+
+
 class PlaytomicClient:
-    """Liest Verfügbarkeiten so, wie es die Playtomic-Website selbst tut.
+    """Liest Verfügbarkeiten über den Endpunkt, den die Playtomic-Website selbst nutzt
+    (playtomic.com/api/clubs/availability). Format: [{resource_id, start_date, slots: [...]}], Zeiten UTC.
 
     Quellen (``source``):
-      web   – Endpunkt der Website: playtomic.com/api/clubs/availability (wie im Browser)
-      api   – öffentliche App-API: api.playtomic.io/v1/availability
-      auto  – erst web, bei Fehler api (Standard)
-    Beide liefern dasselbe Format: [{resource_id, start_date, slots: [{start_time, duration, price}]}],
-    Zeiten in UTC.
+      http     – direkter HTTP-Abruf mit Browser-Headern (leichtgewichtig)
+      browser  – echter Chromium über Playwright (robuster, braucht `pip install playwright`)
+      auto     – erst http, bei Fehler browser (Standard)
     """
 
-    def __init__(self, source: str = "auto", api_base: str = API_BASE, web_base: str = WEB_BASE):
-        if source not in ("auto", "web", "api"):
+    def __init__(self, source: str = "auto", web_base: str = WEB_BASE, browser: dict | None = None):
+        source = {"web": "http"}.get(source, source)
+        if source not in ("auto", "http", "browser"):
             raise ValueError(f"Unbekannte Quelle: {source!r}")
         self.source = source
-        self.api_base = api_base.rstrip("/")
         self.web_base = web_base.rstrip("/")
+        self.browser_opts = browser or {}
+        self._browser: BrowserSession | None = None
+        self._http_blocked = False
 
-    def _get(self, base: str, path: str, params: dict[str, Any], **kw) -> Any:
-        query = urllib.parse.urlencode(params)
-        return http_request(f"{base}{path}" + (f"?{query}" if query else ""), **kw)
+    def _availability_http(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
+        query = urllib.parse.urlencode({"tenant_id": tenant_id, "date": day.isoformat(), "sport_id": sport_id})
+        headers = dict(BROWSER_HEADERS, Referer=f"{self.web_base}/tenant/{tenant_id}")
+        return http_request(f"{self.web_base}/api/clubs/availability?{query}", headers=headers) or []
 
-    def _availability_web(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
-        return self._get(self.web_base, "/api/clubs/availability",
-                         {"tenant_id": tenant_id, "date": day.isoformat(), "sport_id": sport_id}) or []
-
-    def _availability_api(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
-        return self._get(self.api_base, "/availability", {
-            "user_id": "me",
-            "tenant_id": tenant_id,
-            "sport_id": sport_id,
-            "local_start_min": f"{day.isoformat()}T00:00:00",
-            "local_start_max": f"{day.isoformat()}T23:59:59",
-        }) or []
+    def _availability_browser(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
+        if self._browser is None:
+            self._browser = BrowserSession(self.web_base, **self.browser_opts)
+        return self._browser.availability(tenant_id, day, sport_id)
 
     def availability(self, tenant_id: str, day: date, sport_id: str = "PADEL") -> list[dict]:
-        order = {"auto": ("web", "api"), "web": ("web",), "api": ("api",)}[self.source]
+        order = {"auto": ("http", "browser"), "http": ("http",), "browser": ("browser",)}[self.source]
+        if self.source == "auto" and self._http_blocked:
+            order = ("browser",)       # http wurde in dieser Sitzung schon geblockt -> direkt Browser
         errors = []
         for src in order:
             try:
-                fn = self._availability_web if src == "web" else self._availability_api
+                fn = self._availability_http if src == "http" else self._availability_browser
                 result = fn(tenant_id, day, sport_id)
                 if not isinstance(result, list):
                     raise RuntimeError(f"Unerwartete Antwort ({type(result).__name__})")
                 return result
             except Exception as err:  # noqa: BLE001
+                if src == "http" and "HTTP 403" in str(err):
+                    if not self._http_blocked:
+                        log.info("HTTP-Abruf wird blockiert – wechsle auf Browser.")
+                    self._http_blocked = True
                 errors.append(f"{src}: {err}")
         raise RuntimeError(" | ".join(errors))
 
@@ -300,24 +378,16 @@ class PlaytomicClient:
         """Liest Club-Details (Name, Adresse, Zeitzone, Plätze) aus der öffentlichen Club-Seite."""
         ref = slug_or_tenant_id.strip().rstrip("/").split("/")[-1]
         path = f"/tenant/{ref}" if UUID_RE.fullmatch(ref) else f"/clubs/{ref}"
-        page = http_request(f"{self.web_base}{path}", headers={"Accept": "text/html"})
+        page = http_request(f"{self.web_base}{path}", headers=dict(BROWSER_HEADERS, Accept="text/html"))
         return extract_tenant_from_html(page if isinstance(page, str) else json.dumps(page))
 
     def tenant(self, tenant_id: str) -> dict:
-        try:
-            return self.club_page(tenant_id)
-        except Exception as err:  # noqa: BLE001
-            log.debug("Club-Seite nicht lesbar (%s), versuche API.", err)
-            return self._get(self.api_base, f"/tenants/{tenant_id}", {}) or {}
+        return self.club_page(tenant_id)
 
-    def search(self, lat: float, lon: float, radius_m: int, sport_id: str = "PADEL", size: int = 50) -> list[dict]:
-        return self._get(self.api_base, "/tenants", {
-            "sport_id": sport_id,
-            "coordinate": f"{lat},{lon}",
-            "radius": radius_m,
-            "size": size,
-            "playtomic_status": "ACTIVE",
-        }) or []
+    def close(self) -> None:
+        if self._browser:
+            self._browser.close()
+            self._browser = None
 
 
 def extract_tenant_from_html(page: str) -> dict:
@@ -473,7 +543,7 @@ def save_state(path: Path, state: dict) -> None:
 class Watcher:
     def __init__(self, config: Config, client: PlaytomicClient | None = None, notifier=notify):
         self.cfg = config
-        self.client = client or PlaytomicClient(config.source)
+        self.client = client or PlaytomicClient(config.source, config.web_base, config.browser)
         self.notifier = notifier
         self._courts: dict[str, dict[str, CourtInfo]] = {}
         self._club_tz: dict[str, ZoneInfo] = {}
@@ -548,6 +618,11 @@ class Watcher:
             self.notifier(self.cfg.notify, title, message, click)
         return new_slots
 
+    def close(self) -> None:
+        closer = getattr(self.client, "close", None)
+        if closer:
+            closer()
+
     def run_forever(self) -> None:
         log.info("Starte Watcher: %d Club(s), %d Regel(n), Intervall %ss.",
                  len(self.cfg.clubs), len(self.cfg.rules), self.cfg.interval_seconds)
@@ -575,18 +650,6 @@ def _cmd_club_info(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_find_clubs(args: argparse.Namespace) -> int:
-    client = PlaytomicClient()
-    results = client.search(args.lat, args.lon, int(args.radius_km * 1000))
-    for t in results:
-        name = t.get("tenant_name", "?")
-        if args.name and args.name.lower() not in name.lower():
-            continue
-        addr = t.get("address") or {}
-        print(f'{t.get("tenant_id")}  {name}  ({addr.get("street", "")}, {addr.get("city", "")})')
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Playtomic Padel-Platz-Watcher")
     parser.add_argument("-c", "--config", default=os.environ.get("PADEL_WATCHER_CONFIG", "config.toml"))
@@ -596,11 +659,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("once", help="Ein Durchlauf")
     sub.add_parser("check", help="Passende freie Slots anzeigen (ohne Push, ohne State)")
     sub.add_parser("test-notify", help="Test-Push senden")
-    fc = sub.add_parser("find-clubs", help="Clubs in der Nähe suchen")
-    fc.add_argument("--lat", type=float, required=True)
-    fc.add_argument("--lon", type=float, required=True)
-    fc.add_argument("--radius-km", type=float, default=15)
-    fc.add_argument("--name", help="Filter auf Clubnamen")
     ci = sub.add_parser("club-info", help="Club-ID und Plätze aus Playtomic-URL oder Slug ermitteln")
     ci.add_argument("club", help="z. B. https://playtomic.com/clubs/padelmotion oder padelmotion")
     args = parser.parse_args(argv)
@@ -609,8 +667,6 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname)s %(message)s")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
-    if args.cmd == "find-clubs":
-        return _cmd_find_clubs(args)
     if args.cmd == "club-info":
         return _cmd_club_info(args)
 
@@ -618,7 +674,15 @@ def main(argv: list[str] | None = None) -> int:
     watcher = Watcher(config)
     if args.cmd == "test-notify":
         notify(config.notify, "🎾 Padel-Watcher Test", "Push-Benachrichtigung funktioniert.")
-    elif args.cmd == "check":
+        return 0
+    try:
+        return _run_command(args.cmd, watcher)
+    finally:
+        watcher.close()
+
+
+def _run_command(cmd: str | None, watcher: "Watcher") -> int:
+    if cmd == "check":
         slots = watcher.run_once(dry_run=True)
         current = None
         for s in slots:
@@ -627,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"\n📍 {current}")
             print(f"  {s.label()}")
         print(f"\n{len(slots)} passende freie Slots.")
-    elif args.cmd == "once":
+    elif cmd == "once":
         watcher.run_once()
     else:
         try:

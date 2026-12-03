@@ -2,7 +2,7 @@
 
 Prüft alle 2 Minuten bei Playtomic, ob in deinen Lieblingsclubs zu den von dir festgelegten Zeiten Padel-Plätze frei werden, und schickt dir dann eine Push-Nachricht aufs Handy.
 
-- **Keine Abhängigkeiten**: läuft mit Python ≥ 3.11 und braucht nur die Standardbibliothek.
+- **Python ≥ 3.11.** Für den Browser-Modus kommt nur Playwright dazu (`pip install -r requirements.txt && playwright install chromium`).
 - **Regeln** pro Wochentag, Startzeit, Spieldauer, Club und Platztyp (indoor/outdoor) oder für ein bestimmtes Datum.
 - **Keine Spam-Pushes**: Du bekommst nur neue Slots gemeldet. Wird ein Slot gebucht und danach wieder storniert, kommt erneut eine Push.
 - **Robust**: Fällt ein Club bei der Abfrage aus, löst das keinen Fehlalarm aus. Bei HTTP 429/5xx wartet der Job mit Backoff.
@@ -11,6 +11,8 @@ Prüft alle 2 Minuten bei Playtomic, ob in deinen Lieblingsclubs zu den von dir 
 ## Schnellstart
 
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && playwright install chromium
 cp config.example.toml config.toml            # Clubs + Regeln eintragen
 export NTFY_TOPIC="padel-$(openssl rand -hex 6)"; echo $NTFY_TOPIC
 
@@ -30,7 +32,7 @@ python3 padel_watcher.py run                  # Dauerbetrieb, prüft alle 120 s
 python3 padel_watcher.py club-info https://playtomic.com/clubs/tennishalle-berg
 ```
 
-Der Befehl gibt einen fertigen `[[clubs]]`-Block mit allen Plätzen und deren Typ aus. Alternativ sucht `find-clubs --lat … --lon …` Clubs in der Umgebung; das läuft über api.playtomic.io.
+Der Befehl gibt einen fertigen `[[clubs]]`-Block mit allen Plätzen und deren Typ aus.
 
 Bereits eingetragen in `config.example.toml`:
 
@@ -44,10 +46,21 @@ Bereits eingetragen in `config.example.toml`:
 Der Job liest die Daten genauso wie die Playtomic-Website im Browser:
 
 - **Plätze, Zeitzone, Öffnungszeiten:** stehen im HTML der Club-Seite (`playtomic.com/clubs/<slug>`).
-- **Freie Slots:** `playtomic.com/api/clubs/availability?tenant_id=…&date=YYYY-MM-DD&sport_id=PADEL`. Diesen Endpunkt ruft die Club-Seite selbst auf. Als Fallback dient `api.playtomic.io/v1/availability`.
-- **Format:** Beide Quellen liefern `[{resource_id, start_date, slots: [{start_time, duration, price}]}]`. Die Zeiten sind UTC und werden in die Zeitzone des Clubs umgerechnet, genau wie im Website-Code.
+- **Freie Slots:** `playtomic.com/api/clubs/availability?tenant_id=…&date=YYYY-MM-DD&sport_id=PADEL`. Diesen Endpunkt ruft die Club-Seite selbst auf. Er liefert `[{resource_id, start_date, slots: [{start_time, duration, price}]}]` mit Zeiten in UTC; der Job rechnet sie in die Zeitzone des Clubs um.
 
-**Wichtig:** Playtomic sperrt per Web-Firewall (CloudFront) Anfragen aus Rechenzentren, z. B. aus Cloud-Umgebungen. Der Job sollte deshalb über einen normalen Internetanschluss laufen (zu Hause, im Büro). Antwortet er mit „von der Web-Firewall (CloudFront) blockiert“, liegt das an der IP-Adresse und nicht am Code.
+Playtomic schützt diesen Endpunkt mit einer Web-Firewall (CloudFront), die Abrufe ohne Browser blockiert. Deshalb gibt es zwei Modi (`general.source`):
+
+| Modus | Funktionsweise |
+|---|---|
+| `http` | Direkter Abruf mit den Headern eines normalen Browsers. Schlank, wird aber unter Umständen geblockt. |
+| `browser` | Ein echter Chromium öffnet die Club-Seite und ruft die Verfügbarkeit aus der Seite heraus ab, wie es deren eigenes JavaScript tut. Die Sitzung bleibt offen und wird alle `refresh_minutes` neu geladen. |
+| `auto` (Standard) | Probiert zuerst `http` und wechselt nach dem ersten 403 für die restliche Laufzeit auf `browser`. |
+
+Wird auch der Browser im Hintergrund (headless) geblockt, hilft oft `[browser] headless = false` (sichtbares Fenster) oder `channel = "chrome"` (Dein installiertes Google Chrome).
+
+Anfragen aus Rechenzentren (Cloud-Server, VPS) werden zusätzlich blockiert. Betreib den Job deshalb über einen normalen Internetanschluss.
+
+**Risiko:** Der Job gibt sich als Browser aus und umgeht damit den Bot-Schutz von Playtomic. Das verstößt sehr wahrscheinlich gegen die Nutzungsbedingungen. Im schlimmsten Fall sperrt Playtomic Deine IP-Adresse. Die Nutzung ist bewusst privat und mit geringer Last ausgelegt: Halte das Intervall bei mindestens 2 Minuten und beschränk die Regeln auf die Tage, die Du wirklich brauchst.
 
 ## Betrieb
 
@@ -61,7 +74,9 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-**cron** (alternativ, ohne Docker; cron kann höchstens minütlich starten):
+**Mac (ohne Docker):** `python3 padel_watcher.py run` im Terminal laufen lassen, oder als launchd-Dienst einrichten (auf Wunsch liefere ich die Konfiguration dafür).
+
+**cron** (alternativ; jeder Durchlauf startet den Browser neu, deshalb ist `run` effizienter):
 ```
 */2 * * * * cd /opt/padel-watcher && /usr/bin/python3 padel_watcher.py once >> watcher.log 2>&1
 ```
@@ -76,7 +91,8 @@ docker compose logs -f
 | `general.days_ahead` | Wie viele Tage im Voraus geprüft werden |
 | `general.active_hours` | Nur in diesem Zeitfenster prüfen, z. B. `"07:00-23:00"` |
 | `general.min_lead_minutes` | Slots ignorieren, die zu kurzfristig beginnen |
-| `general.source` | `auto` (Website, dann API), `web` oder `api` |
+| `general.source` | `auto` (Standard), `http` oder `browser` |
+| `[browser] headless` / `channel` | Sichtbares Fenster bzw. installiertes Chrome verwenden |
 | `general.api_times_are_utc` | Playtomic liefert UTC (aus dem Website-Code verifiziert) |
 | `[[watch]] weekdays/from/to` | Wochentage und Zeitfenster für den **Start** des Slots |
 | `[[watch]] durations` | z. B. `[90]` |
