@@ -63,11 +63,34 @@ Anfragen aus Rechenzentren (Cloud-Server, VPS) werden zusätzlich blockiert. Bet
 
 **Risiko:** Der Job gibt sich als Browser aus und umgeht damit den Bot-Schutz von Playtomic. Das verstößt sehr wahrscheinlich gegen die Nutzungsbedingungen. Im schlimmsten Fall sperrt Playtomic Deine IP-Adresse. Die Nutzung ist bewusst privat und mit geringer Last ausgelegt: Halte das Intervall bei mindestens 2 Minuten und beschränk die Regeln auf die Tage, die Du wirklich brauchst.
 
-## Betrieb
+## Betrieb auf der Synology (empfohlen)
 
-Der Job braucht einen Rechner, der dauerhaft läuft und über einen normalen Internetanschluss online ist, z. B. ein Raspberry Pi oder ein NAS. Cloud-Server (VPS, Azure, AWS) werden von Playtomic voraussichtlich blockiert, siehe „Datenquelle“.
+Bei jedem Push auf `main` testet GitHub Actions den Code, baut das Docker-Image und legt es unter `ghcr.io/ebse/padel-watcher:latest` ab. Die Synology lädt nur noch dieses fertige Image herunter.
 
-**Docker (empfohlen)**
+### Einmalig: Zugang zur GitHub-Registry
+Das Image ist privat. Die Synology braucht deshalb einen Lesezugang:
+1. GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → *Generate new token*, nur das Recht **`read:packages`**, Ablaufdatum nach Wahl.
+2. Synology **Container Manager → Registry → Einstellungen → Hinzufügen**: Name `ghcr`, URL `https://ghcr.io`, Benutzername `ebse`, Passwort = das Token.
+   Alternativ per SSH: `sudo docker login ghcr.io -u ebse` und das Token als Passwort eingeben.
+
+### Einrichten
+1. In der **File Station** den Ordner `docker/padel-watcher/data` anlegen.
+2. `synology/docker-compose.yml` nach `docker/padel-watcher/` kopieren.
+3. `config.example.toml` als `docker/padel-watcher/data/config.toml` ablegen. Das ntfy-Topic **direkt** eintragen (`topic = "padel-…"`) statt `env:NTFY_TOPIC`.
+4. **Container Manager → Projekt → Erstellen**: Name `padel-watcher`, Pfad `/docker/padel-watcher`, Quelle „vorhandene docker-compose.yml verwenden“ → Fertig.
+5. Unter **Container → padel-watcher → Protokoll** sollte nach etwa einer Minute „HTTP-Abruf wird blockiert – wechsle auf Browser“ und danach „… passende freie Slots …“ erscheinen. Nach rund 5 Minuten zeigt der Container den Status **gesund**.
+
+### Updates
+Neue Version gepusht → **Container Manager → Projekt → padel-watcher → Aktion → Erstellen** (lädt das neue Image und startet den Container neu).
+Per SSH: `cd /volume1/docker/padel-watcher && sudo docker compose pull && sudo docker compose up -d`.
+
+### Selbstüberwachung
+- **Warn-Push:** Schlagen 5 Durchläufe in Folge fehl (ca. 10 Minuten), kommt „⚠️ Padel-Watcher gestört“, sobald es wieder läuft „✅ läuft wieder“. Die Schwelle stellst Du mit `alert_after_failures` ein.
+- **Docker-Healthcheck:** Der Container gilt als *ungesund*, wenn die Prüfschleife hängt oder die Abfragen dauerhaft fehlschlagen. Das siehst Du direkt im Container Manager.
+
+## Weitere Betriebsarten
+
+**Docker Compose (beliebiger Linux-Rechner mit normalem Internetanschluss)**
 ```bash
 mkdir data && cp config.example.toml data/config.toml   # anpassen
 echo "NTFY_TOPIC=padel-xxxxxxxx" > .env
@@ -82,14 +105,8 @@ export NTFY_TOPIC=padel-xxxxxxxx   # oder Topic direkt in config.toml eintragen
 tail -f watcher.log                # Log ansehen
 ./macos/install.sh uninstall       # entfernen
 ```
-Im Ruhezustand prüft der Mac nicht. Für Dauerbetrieb unter Systemeinstellungen → Batterie/Energie „Automatischen Ruhezustand bei Netzbetrieb verhindern“ aktivieren, oder später auf einen Raspberry Pi umziehen.
 
-**cron** (alternativ; jeder Durchlauf startet den Browser neu, deshalb ist `run` effizienter):
-```
-*/2 * * * * cd /opt/padel-watcher && /usr/bin/python3 padel_watcher.py once >> watcher.log 2>&1
-```
-
-**GitHub Actions eignet sich nicht.** Ein Schedule läuft dort höchstens alle 5 Minuten und startet unter Last oft deutlich verspätet.
+**Nicht geeignet:** Cloud-Server (Playtomic blockiert Rechenzentrums-IPs) und GitHub Actions als Zeitplan (höchstens alle 5 Minuten, oft verspätet).
 
 ## Konfiguration (Auszug)
 
@@ -97,6 +114,7 @@ Im Ruhezustand prüft der Mac nicht. Für Dauerbetrieb unter Systemeinstellungen
 |---|---|
 | `general.interval_seconds` | Prüfintervall im `run`-Modus (Standard 120) |
 | `general.days_ahead` | Wie viele Tage im Voraus geprüft werden |
+| `general.alert_after_failures` | Warn-Push nach X fehlgeschlagenen Durchläufen in Folge (0 = aus) |
 | `general.active_hours` | Nur in diesem Zeitfenster prüfen, z. B. `"07:00-23:00"` |
 | `general.min_lead_minutes` | Slots ignorieren, die zu kurzfristig beginnen |
 | `general.source` | `auto` (Standard), `http` oder `browser` |

@@ -9,6 +9,7 @@ Befehle:
   check        Zeigt aktuell passende freie Slots an, ohne Push und ohne State zu ändern
   club-info    Liest tenant_id und Plätze von der Club-Seite (URL oder Slug)
   test-notify  Schickt eine Test-Push-Nachricht
+  health       Gesundheitsprüfung für Docker (Exit-Code 0 = ok)
 """
 from __future__ import annotations
 
@@ -188,6 +189,7 @@ class Config:
     api_times_are_utc: bool = True
     notify_on_first_run: bool = True
     min_lead_minutes: int = 0
+    alert_after_failures: int = 5
     source: str = "auto"
     browser: dict[str, Any] = field(default_factory=dict)
     web_base: str = WEB_BASE
@@ -226,6 +228,7 @@ class Config:
             api_times_are_utc=bool(general.get("api_times_are_utc", True)),
             notify_on_first_run=bool(general.get("notify_on_first_run", True)),
             min_lead_minutes=int(general.get("min_lead_minutes", 0)),
+            alert_after_failures=int(general.get("alert_after_failures", 5)),
             source=general.get("source", "auto"),
             browser={k: v for k, v in raw.get("browser", {}).items()
                      if k in ("headless", "channel", "executable_path", "refresh_minutes")},
@@ -315,12 +318,20 @@ class BrowserSession:
 
     def availability(self, tenant_id: str, day: date, sport_id: str) -> list[dict]:
         if self._page is None or time.monotonic() - self._loaded_at > self.refresh_seconds:
-            self._warm_up(tenant_id)
+            try:
+                self._warm_up(tenant_id)
+            except Exception:
+                self.close()
+                raise
         args = {"tenantId": tenant_id, "date": day.isoformat(), "sportId": sport_id}
-        res = self._page.evaluate(_FETCH_JS, args)
-        if res["status"] == 403:          # Sitzung ggf. abgelaufen: Seite einmal neu laden
-            self._warm_up(tenant_id)
+        try:
             res = self._page.evaluate(_FETCH_JS, args)
+            if res["status"] == 403:          # Sitzung ggf. abgelaufen: Seite einmal neu laden
+                self._warm_up(tenant_id)
+                res = self._page.evaluate(_FETCH_JS, args)
+        except Exception:
+            self.close()                      # Browser abgestürzt/hängt: beim nächsten Mal neu starten
+            raise
         if res["status"] != 200:
             hint = " (Web-Firewall)" if res["status"] == 403 else ""
             raise RuntimeError(f"HTTP {res['status']}{hint} im Browser")
@@ -632,7 +643,8 @@ class Watcher:
         for k, iso in previous.items():
             if k.split("|", 1)[0] in failed and datetime.fromisoformat(iso) > now:
                 seen[k] = iso
-        save_state(self.cfg.state_file, {"seen": seen, "updated": now.isoformat()})
+        health = self._update_health((state or {}).get("health", {}), failed, now)
+        save_state(self.cfg.state_file, {"seen": seen, "updated": now.isoformat(), "health": health})
 
         log.info("%d passende freie Slots, davon %d neu%s.", len(matching), len(new_slots),
                  f", {len(failed)} Club(s) mit Fehler" if failed else "")
@@ -640,6 +652,26 @@ class Watcher:
             title, message, click = format_message(new_slots, {c.tenant_id: c for c in self.cfg.clubs})
             self.notifier(self.cfg.notify, title, message, click)
         return new_slots
+
+    def _update_health(self, health: dict, failed: set[str], now: datetime) -> dict:
+        """Warn-Push, wenn mehrere Durchläufe in Folge fehlschlagen; Entwarnung, sobald es wieder geht."""
+        health = dict(health)
+        if failed:
+            health["consecutive_failures"] = health.get("consecutive_failures", 0) + 1
+            health.setdefault("failing_since", now.isoformat())
+            if (health["consecutive_failures"] >= self.cfg.alert_after_failures > 0
+                    and not health.get("alerted")):
+                names = ", ".join(c.name for c in self.cfg.clubs if c.tenant_id in failed)
+                self.notifier(self.cfg.notify, "⚠️ Padel-Watcher gestört",
+                              f"Seit {health['consecutive_failures']} Durchläufen schlagen Abfragen fehl "
+                              f"({names}). Bitte Log prüfen – evtl. blockiert Playtomic die Abrufe.")
+                health["alerted"] = True
+        else:
+            if health.get("alerted"):
+                self.notifier(self.cfg.notify, "✅ Padel-Watcher läuft wieder",
+                              "Die Abfragen funktionieren wieder.")
+            health = {}
+        return health
 
     def close(self) -> None:
         closer = getattr(self.client, "close", None)
@@ -655,11 +687,35 @@ class Watcher:
                 self.run_once()
             except Exception:  # noqa: BLE001 – Schleife soll nie sterben
                 log.exception("Unerwarteter Fehler im Durchlauf.")
+            try:
+                heartbeat_path(self.cfg).write_text(datetime.now(self.cfg.timezone).isoformat())
+            except OSError as err:
+                log.warning("Heartbeat nicht schreibbar: %s", err)
             elapsed = time.monotonic() - started
             time.sleep(max(5.0, self.cfg.interval_seconds - elapsed + random.uniform(-5, 5)))
 
 
 # --------------------------------------------------------------------------- CLI
+
+def heartbeat_path(cfg: Config) -> Path:
+    return cfg.state_file.with_name(cfg.state_file.name + ".heartbeat")
+
+
+def check_health(cfg: Config, now: float | None = None) -> tuple[bool, str]:
+    """Für Docker-HEALTHCHECK: Schleife lebt (Heartbeat frisch) und Abfragen nicht dauerhaft gestört."""
+    now = now or time.time()
+    hb = heartbeat_path(cfg)
+    try:
+        age = now - hb.stat().st_mtime
+    except FileNotFoundError:
+        return False, "kein Heartbeat"
+    if age > 3 * cfg.interval_seconds + 120:
+        return False, f"Heartbeat {int(age)} s alt"
+    failures = ((load_state(cfg.state_file) or {}).get("health") or {}).get("consecutive_failures", 0)
+    if cfg.alert_after_failures and failures >= cfg.alert_after_failures:
+        return False, f"{failures} fehlgeschlagene Durchläufe in Folge"
+    return True, "ok"
+
 
 def _cmd_club_info(args: argparse.Namespace) -> int:
     t = PlaytomicClient().club_page(args.club)
@@ -683,6 +739,7 @@ def main(argv: list[str] | None = None) -> int:
     ck = sub.add_parser("check", help="Passende freie Slots anzeigen (ohne Push, ohne State)")
     ck.add_argument("--all", action="store_true", help="Alle freien Slots zeigen, Regeln ignorieren")
     sub.add_parser("test-notify", help="Test-Push senden")
+    sub.add_parser("health", help="Gesundheitsprüfung (Exit-Code 0 = ok), für Docker-HEALTHCHECK")
     ci = sub.add_parser("club-info", help="Club-ID und Plätze aus Playtomic-URL oder Slug ermitteln")
     ci.add_argument("club", help="z. B. https://playtomic.com/clubs/padelmotion oder padelmotion")
     args = parser.parse_args(argv)
@@ -696,6 +753,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_club_info(args)
 
     config = Config.load(Path(args.config))
+    if args.cmd == "health":
+        ok, msg = check_health(config)
+        print(msg)
+        return 0 if ok else 1
     watcher = Watcher(config)
     if args.cmd == "test-notify":
         notify(config.notify, "🎾 Padel-Watcher Test", "Push-Benachrichtigung funktioniert.")

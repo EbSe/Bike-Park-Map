@@ -9,6 +9,7 @@ state_file = "state.json"       # Merkt sich bereits gemeldete Slots (relativ zu
 active_hours = "07:00-23:00"    # Optional: nur in diesem Zeitfenster prüfen/pushen
 min_lead_minutes = 30           # Slots, die früher als in X Minuten beginnen, ignorieren
 notify_on_first_run = true      # Beim allerersten Lauf bereits freie Slots melden?
+alert_after_failures = 5        # Warn-Push nach X fehlgeschlagenen Durchläufen in Folge (0 = aus)
 api_times_are_utc = true        # Playtomic liefert Slot-Zeiten in UTC (aus dem Website-Code verifiziert)
 source = "auto"                 # http = direkter Abruf, browser = echter Chromium, auto = http, bei Sperre browser
 

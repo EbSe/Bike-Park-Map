@@ -1,7 +1,7 @@
+__pycache__/
+.venv/
 config.toml
-state.json
-state.json.tmp
+state.json*
 data/
 .env
-__pycache__/
 watcher.log

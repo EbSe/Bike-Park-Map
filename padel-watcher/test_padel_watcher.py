@@ -193,6 +193,26 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(len(slots), 2)
         self.assertFalse(self.state.exists())
 
+    def test_failure_alert_and_recovery(self):
+        self.watcher.cfg.alert_after_failures = 3
+        self.client.fail.update({"aaaa", "bbbb"})
+        for _ in range(5):
+            self.watcher.run_once(self.NOW)
+        alerts = [p for p in self.pushes if "gestört" in p[0]]
+        self.assertEqual(len(alerts), 1)                       # genau eine Warnung, kein Spam
+        ok, msg = pw.check_health(self.watcher.cfg)
+        self.assertFalse(ok)
+        self.client.fail.clear()
+        self.watcher.run_once(self.NOW)
+        self.assertIn("wieder", self.pushes[-1][0])
+        self.assertEqual(pw.load_state(self.state)["health"], {})
+
+    def test_health_heartbeat(self):
+        self.assertFalse(pw.check_health(self.watcher.cfg)[0])  # noch kein Heartbeat
+        pw.heartbeat_path(self.watcher.cfg).write_text("x")
+        self.assertTrue(pw.check_health(self.watcher.cfg)[0])
+        self.assertFalse(pw.check_health(self.watcher.cfg, now=__import__("time").time() + 3600)[0])
+
     def test_active_hours(self):
         self.watcher.cfg.active_hours = (pw._parse_hhmm("07:00"), pw._parse_hhmm("10:00"))
         self.watcher.run_once(self.NOW)
