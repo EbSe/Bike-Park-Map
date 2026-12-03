@@ -116,11 +116,15 @@ class RuleTests(unittest.TestCase):
         os.environ.setdefault("NTFY_TOPIC", "x")
         cfg = pw.Config.load(Path(__file__).parent / "config.example.toml")
         ok = lambda d, h, m: any(r.matches(self.slot(start=datetime(2026, 12, d, h, m, tzinfo=TZ))) for r in cfg.rules)
-        self.assertTrue(ok(3, 17, 30))    # Do 17:30
-        self.assertFalse(ok(3, 18, 0))    # Do 18:00 -> Ende 19:30
+        self.assertTrue(ok(3, 15, 30))    # Do 15:30
+        self.assertTrue(ok(3, 19, 0))     # Do 19:00 (Start)
+        self.assertFalse(ok(3, 19, 30))   # Do 19:30
+        self.assertFalse(ok(3, 15, 0))    # Do 15:00
         self.assertTrue(ok(5, 9, 0))      # Sa 09:00
-        self.assertTrue(ok(6, 17, 30))    # So 17:30
+        self.assertTrue(ok(6, 19, 0))     # So 19:00
         self.assertFalse(ok(6, 8, 30))    # So 08:30
+        outdoor = self.slot(start=datetime(2026, 12, 3, 17, 0, tzinfo=TZ), court_type="roofed outdoor")
+        self.assertFalse(any(r.matches(outdoor) for r in cfg.rules))   # Kalthalle ausgeschlossen
 
     def test_specific_dates(self):
         r = pw.WatchRule.from_config({"dates": ["2026-12-03"]}, 0)

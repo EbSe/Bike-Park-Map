@@ -59,15 +59,15 @@ url = "https://playtomic.com/clubs/padelmotion"        # Stefan-Rahl-Straße 16,
 [[watch]]
 name = "Unter der Woche"
 weekdays = ["Mo-Fr"]
-from = "15:30"
-to = "19:00"
-end_by = "19:00"                # 90 min müssen bis 19:00 fertig sein -> spätester Start 17:30
+from = "15:30"                  # Spielbeginn frühestens
+to = "19:00"                    # Spielbeginn spätestens
 durations = [90]
+court_types = ["indoor"]        # ohne Kalthalle in Berg
 
 [[watch]]
 name = "Wochenende"
 weekdays = ["Sa-So"]
 from = "09:00"
 to = "19:00"
-end_by = "19:00"
 durations = [90]
+court_types = ["indoor"]
