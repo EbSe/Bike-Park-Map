@@ -1,8 +1,8 @@
 {
-  "dataVersion": "2026-12-13T18:46:42.777Z",
+  "dataVersion": "2026-12-20T09:54:30.481Z",
   "source": "curated+osm",
   "count": 84,
-  "note": "OSM merge skipped (Overpass unreachable)",
+  "note": "OSM merge OK · 37/84 parks updated",
   "parks": [
     {
       "id": "bad-wildbad",
@@ -386,7 +386,8 @@
         "alpine"
       ],
       "description": "Familienfreundlich im Allgäu, bekannte Flowlines.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/99583448"
     },
     {
       "id": "oberammergau-kolben",
@@ -1235,7 +1236,8 @@
         "family"
       ],
       "description": "Familienfreundlicher Schwarzwald-Park mit toller Skillarea.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/32017170"
     },
     {
       "id": "garmisch-hausberg",
@@ -1457,7 +1459,8 @@
         "lake"
       ],
       "description": "Trail-Netz rund um Tirols größten See. Eher Touren/Enduro als klassischer Bikepark.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/659166389"
     },
     {
       "id": "brandnertal",
@@ -1542,8 +1545,8 @@
       "name": "Bikepark Brixental Westendorf",
       "country": "AT",
       "region": "Tirol (Kitzbüheler Alpen)",
-      "lat": 47.42944,
-      "lon": 12.21694,
+      "lat": 47.4301801,
+      "lon": 12.2195031,
       "lift": [
         "gondola",
         "chairlift"
@@ -1608,7 +1611,8 @@
         "bigmountain"
       ],
       "description": "Teil des SkiWelt-Verbunds, mit großem Cool-Bear-Flowtrail und richtiger DH-Strecke.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/329586503"
     },
     {
       "id": "damuels",
@@ -1677,7 +1681,8 @@
         "alpine"
       ],
       "description": "Familienfreundlicher Bikepark im Bregenzerwald mit modernen Flowlines.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/49293791"
     },
     {
       "id": "hochkoenig",
@@ -1806,7 +1811,8 @@
         "bigmountain"
       ],
       "description": "Über 1500 Hm Höhenunterschied – einer der höchsten Bikeparks der Alpen.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/30286460"
     },
     {
       "id": "innsbruck-mutters",
@@ -2251,7 +2257,8 @@
         "longtrail"
       ],
       "description": "Riesiges Bike-Resort mit über 400 km Strecken, der berühmten Big-5 Challenge und Trails für jedes Level. Verbunden mit dem Skicircus Saalbach Hinterglemm Leogang Fieberbrunn.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/104394866"
     },
     {
       "id": "schladming",
@@ -2344,7 +2351,8 @@
         "longtrail"
       ],
       "description": "Klassischer alpiner Bikepark mit über 1000 Hm Höhenunterschied. Der 'Monster' zählt zu den anspruchsvollsten Trails der Alpen.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/32679096"
     },
     {
       "id": "serfaus-fiss-ladis",
@@ -2439,7 +2447,8 @@
         "longtrail"
       ],
       "description": "Top Familien-Bikedestination mit dem 8 km langen Frommes Trail – einem der längsten Singletrails der Alpen.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/49430418"
     },
     {
       "id": "soell-skiwelt",
@@ -2581,7 +2590,8 @@
         "panorama"
       ],
       "description": "Bikepark mit Zugspitz-Panorama. Klassische DH-Strecke + moderne Flowlines.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/33760126"
     },
     {
       "id": "wagrain-snowspace",
@@ -2668,15 +2678,16 @@
         "longtrail"
       ],
       "description": "Familienfreundlicher Bikepark im Salzburger Land mit langer Flowline und eigenem DH-Sektor.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/199093043"
     },
     {
       "id": "wildkogel",
       "name": "Bikepark Wildkogel",
       "country": "AT",
       "region": "Salzburger Land",
-      "lat": 47.27278,
-      "lon": 12.32861,
+      "lat": 47.270827,
+      "lon": 12.326816,
       "lift": [
         "gondola"
       ],
@@ -2746,7 +2757,8 @@
         "panorama"
       ],
       "description": "Ein Geheimtipp – meist leere Trails mit Top-Aussicht auf die Hohen Tauern.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/49801627"
     },
     {
       "id": "wildschoenau",
@@ -2815,7 +2827,8 @@
         "longtrail"
       ],
       "description": "Über 1000 Hm Höhenunterschied und langer Schatzberg-Flowtrail.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/1424461604"
     },
     {
       "id": "skiwelt-kitzbike",
@@ -2883,7 +2896,8 @@
         "family"
       ],
       "description": "Familienfreundlicher Park am Rande der Kitzbüheler Alpen. Verbindung über mehrere SkiWelt-Bergbahnen.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/364621391"
     },
     {
       "id": "nordkette-singletrail",
@@ -2951,8 +2965,8 @@
       "name": "Bike Park Brigels",
       "country": "CH",
       "region": "Graubünden",
-      "lat": 46.74556,
-      "lon": 9.16194,
+      "lat": 46.7475504,
+      "lon": 9.1616138,
       "lift": [
         "gondola"
       ],
@@ -3005,7 +3019,8 @@
         "family"
       ],
       "description": "Gemütlicher Familienpark in Graubünden.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/1418375285"
     },
     {
       "id": "adelboden",
@@ -3067,7 +3082,8 @@
         "family"
       ],
       "description": "Familienfreundlicher Bikepark im Berner Oberland.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/151201393"
     },
     {
       "id": "aletsch",
@@ -3129,7 +3145,8 @@
         "unesco"
       ],
       "description": "UNESCO-Welterbe als Kulisse, Trails mit Blick auf den Aletschgletscher.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/27835349"
     },
     {
       "id": "atzmaennig",
@@ -3271,8 +3288,8 @@
       "name": "Bikepark Crans-Montana",
       "country": "CH",
       "region": "Wallis",
-      "lat": 46.32444,
-      "lon": 7.49917,
+      "lat": 46.3226102,
+      "lon": 7.4974499,
       "lift": [
         "gondola"
       ],
@@ -3334,15 +3351,16 @@
         "panorama"
       ],
       "description": "Schöner Wallis-Park mit Blick auf 4000er. Mix aus Flow & DH.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/81021099"
     },
     {
       "id": "davos-klosters",
       "name": "Bikepark Davos Klosters",
       "country": "CH",
       "region": "Graubünden",
-      "lat": 46.81278,
-      "lon": 9.83444,
+      "lat": 46.8119937,
+      "lon": 9.8325111,
       "lift": [
         "funicular",
         "gondola"
@@ -3406,7 +3424,8 @@
         "enduro"
       ],
       "description": "Hochalpine Trails über mehrere Bergbahnen verbunden. Eher Enduro/Trail als klassischer Park.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/51360456"
     },
     {
       "id": "engelberg",
@@ -3477,7 +3496,8 @@
         "family"
       ],
       "description": "Zentralschweiz-Klassiker mit langem Flow Country Trail.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/106059225"
     },
     {
       "id": "flims-laax",
@@ -3557,7 +3577,8 @@
         "longtrail"
       ],
       "description": "Großes Trail-Netz mit dem berühmten 6,5 km langen Never End Trail.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/400598980"
     },
     {
       "id": "hasliberg",
@@ -3618,7 +3639,8 @@
         "family"
       ],
       "description": "Familienfreundliches Berner-Oberland-Resort.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/1202971558"
     },
     {
       "id": "lenzerheide",
@@ -3721,7 +3743,8 @@
         "destination"
       ],
       "description": "Eines der größten Bikeparadiese der Alpen – 'Bike Kingdom'. WC-Strecke, gigantische Flow-Trails, riesiges Trail-Netz.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/32449535"
     },
     {
       "id": "mythen-brunni",
@@ -3841,7 +3864,8 @@
         "glacier"
       ],
       "description": "Hochalpiner Bikepark im Gletscherdorf Saas-Fee.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/482088710"
     },
     {
       "id": "soerenberg",
@@ -3979,7 +4003,8 @@
         "destination"
       ],
       "description": "Verbier ist Heimat des Crankworx Worldtour und bietet riesige Bandbreite mit echtem Hochgebirgs-Charakter.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/47001958"
     },
     {
       "id": "wiriehorn",
@@ -4169,7 +4194,8 @@
         "enduro"
       ],
       "description": "Alpiner Enduro-Spielplatz am Gotthard.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/30923764"
     },
     {
       "id": "garda-601",
@@ -4304,7 +4330,8 @@
         "dolomiti"
       ],
       "description": "Hochalpiner Park in den Brenta-Dolomiten.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/47403565"
     },
     {
       "id": "aprica",
@@ -4364,7 +4391,8 @@
         "alpine"
       ],
       "description": "Solider Veltlin-Bikepark.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "relation/15063557"
     },
     {
       "id": "bormio",
@@ -4914,7 +4942,8 @@
         "dolomiti"
       ],
       "description": "UCI-Marathon-Strecke und solide Lift-Trails.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/51182019"
     },
     {
       "id": "pejo",
@@ -4981,8 +5010,8 @@
       "name": "Bikepark Pila (Aosta)",
       "country": "IT",
       "region": "Valle d'Aosta",
-      "lat": 45.69417,
-      "lon": 7.30889,
+      "lat": 45.693354,
+      "lon": 7.3117954,
       "lift": [
         "gondola",
         "chairlift"
@@ -5048,7 +5077,8 @@
         "bigmountain"
       ],
       "description": "Großer Bikepark mit Blick auf Mont Blanc und Matterhorn.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/44581896"
     },
     {
       "id": "plose-brixen",
@@ -5117,7 +5147,8 @@
         "longtrail"
       ],
       "description": "Über 1370 Hm Höhenunterschied – brutal lange Trails.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/48468601"
     },
     {
       "id": "tonale",
@@ -5185,7 +5216,8 @@
         "alpine"
       ],
       "description": "Bike-Resort am Tonalepass, hochalpin gelegen.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/206985806"
     },
     {
       "id": "reinswald",
@@ -5426,7 +5458,8 @@
         "enduro"
       ],
       "description": "Eher Trail-Areal als Bikepark – über 1400 Hm Enduro!",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/674389238"
     },
     {
       "id": "val-di-sole",
@@ -5581,7 +5614,8 @@
         "altitude"
       ],
       "description": "Mottolinos kleinerer Bruder gegenüber – mit gemeinsamem Bike-Pass kombinierbar.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/49772684"
     },
     {
       "id": "andalo-paganella",
@@ -5664,7 +5698,8 @@
         "family"
       ],
       "description": "Top Dolomiten-Destination, italienischer Geheimtipp. Sehr breites Angebot.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/90938856"
     },
     {
       "id": "kronplatz",
@@ -5738,7 +5773,8 @@
         "bigmountain"
       ],
       "description": "Über 1100 Hm und Trails durch das Dolomiten-Panorama.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/106092172"
     },
     {
       "id": "livigno-mottolino",
@@ -5828,7 +5864,8 @@
         "longseason"
       ],
       "description": "Hochalpiner Top-Park in Livigno. Über die Straße verbunden mit Carosello 3000.",
-      "lastVerified": "2024-08"
+      "lastVerified": "2024-08",
+      "osmId": "way/49772427"
     },
     {
       "id": "vinschgau-latsch",
